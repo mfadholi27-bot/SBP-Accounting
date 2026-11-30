@@ -1,4 +1,4 @@
-/* BUILD 092 — Target rows drive adaptive typography and row padding, with full live repagination */
+/* BUILD 093 — Omit inactive zero-opening accounts from Ledger print; preserve all accounts with period movements or opening balance */
 /* SBP Accounting V19 — browser-only accounting core.
    Local persistence: IndexedDB. DBF export reuses a real source DBF schema as a safety requirement. */
 let DB_NAME='sbp-accounting-v19-development', STORE='app', STATE_KEY='main';
@@ -1783,8 +1783,14 @@ async function printLedger(){
  const memoryBefore=JSON.stringify(state);
  let persistedBefore=null;
  try{persistedBefore=JSON.stringify(await readPersistedAccountingState())}catch(err){console.warn('[SBP V19] Snapshot IndexedDB sebelum cetak gagal:',err)}
- const results=codes.map(code=>getLedgerTransactionsRange(selection.from,selection.to,code)).filter(Boolean);
- if(!results.length){toast('Data Buku Besar tidak dapat dihitung. Periksa periode dan akun.');return}
+ const allResults=codes.map(code=>getLedgerTransactionsRange(selection.from,selection.to,code)).filter(Boolean);
+ // Print only accounts with activity in the selected range, or a non-zero
+ // opening/carry-forward balance. Keep active accounts even when ending at zero.
+ const results=allResults.filter(r=>
+  r.rows.some(row=>row.kind==='movement') || Math.abs(Number(r.openingNet)||0)>0.004
+ );
+ const omittedCount=allResults.length-results.length;
+ if(!results.length){toast('Tidak ada akun yang memiliki jurnal pada periode ini atau saldo awal tidak nol. Tidak ada halaman kosong yang dicetak.');return}
  const totalDebit=results.reduce((n,r)=>n+r.rows.filter(x=>x.kind==='movement').reduce((s,x)=>s+x.debit,0),0);
  const totalCredit=results.reduce((n,r)=>n+r.rows.filter(x=>x.kind==='movement').reduce((s,x)=>s+x.credit,0),0);
  if(!window.SBPLedgerPrintEngine){toast('Mesin cetak Buku Besar belum termuat. Muat ulang aplikasi.');return}
@@ -1792,7 +1798,7 @@ async function printLedger(){
  const buildLedgerPreview=targetRows=>{
   const paged=window.SBPLedgerPrintEngine.paginate({results,paper:PRINT_CONFIG.paper||'F4',orientation:PRINT_CONFIG.orientation==='auto'?'landscape':PRINT_CONFIG.orientation,margin:Number(PRINT_CONFIG.margin)||10,fontSize:Number(PRINT_CONFIG.fontSize)||8,rowPadding:Number(PRINT_CONFIG.rowPadding)||.85,density:PRINT_CONFIG.ledgerDensity||'compact',targetRows:Number(targetRows)||0,tableLines:PRINT_CONFIG.tableLines!==false,renderMovementRow,money:printMoney,net:ledgerNetDisplay,escape:esc});
   if(!paged||!paged.html)return null;
-  const body=printSummary([['Periode',selection.label],['Jumlah akun',String(results.length)],['Jumlah halaman',String(paged.pageCount)],['Total mutasi debit',printMoney(totalDebit)],['Total mutasi kredit',printMoney(totalCredit)]])+paged.html;
+  const body=printSummary([['Periode',selection.label],['Jumlah akun dicetak',String(results.length)],['Jumlah halaman',String(paged.pageCount)],['Total mutasi debit',printMoney(totalDebit)],['Total mutasi kredit',printMoney(totalCredit)]])+paged.html;
   return {body,pageCount:paged.pageCount};
  };
  const initialRows=PRINT_CONFIG.ledgerTargetRows===undefined?30:(Number(PRINT_CONFIG.ledgerTargetRows)||0),initialPreview=buildLedgerPreview(initialRows);
@@ -1803,7 +1809,7 @@ async function printLedger(){
   let persistedUnchanged=false,persistedVerified=false;
   try{const after=JSON.stringify(await readPersistedAccountingState());persistedVerified=persistedBefore!==null;persistedUnchanged=persistedVerified&&after===persistedBefore}catch(err){console.warn('[SBP V19] Snapshot IndexedDB sesudah cetak gagal:',err)}
   const pass=memoryUnchanged&&persistedVerified&&persistedUnchanged;
-  const detail={memoryUnchanged,persistedVerified,persistedUnchanged,period:selection.label,accounts:codes,pages:paged.pageCount,layout:'measured-dom-pagination-adaptive-density-092'};
+  const detail={memoryUnchanged,persistedVerified,persistedUnchanged,period:selection.label,accounts:results.map(r=>String(r.account.code)),omittedAccounts:omittedCount,pages:paged.pageCount,layout:'measured-dom-pagination-adaptive-density-092'};
   console.info('[SBP V19] Hasil uji integritas cetak Buku Besar',detail);
   if(!pass)toast('Pemeriksaan cetak belum lulus. Periksa konsol dan penyimpanan IndexedDB.');
   else toast('Validasi lulus: saldo dan jurnal tetap identik setelah cetak.');
