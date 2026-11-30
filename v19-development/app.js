@@ -1,4 +1,4 @@
-/* BUILD 093 — Omit inactive zero-opening accounts from Ledger print; preserve all accounts with period movements or opening balance */
+/* BUILD 094 — Accurate live Ledger account search, visible-result selection and persistent multi-select */
 /* SBP Accounting V19 — browser-only accounting core.
    Local persistence: IndexedDB. DBF export reuses a real source DBF schema as a safety requirement. */
 let DB_NAME='sbp-accounting-v19-development', STORE='app', STATE_KEY='main';
@@ -1054,23 +1054,45 @@ function getAccountJournalStatus(from,to,code){
  });
  return rows.sort((a,b)=>a.date.localeCompare(b.date)||a.number.localeCompare(b.number));
 }
+function normalizeLedgerAccountSearch(value){
+ return String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLocaleLowerCase('id-ID').replace(/\\s+/g,' ').trim();
+}
 function getLedgerAccountCodes(){
  return Array.from(document.querySelectorAll('#ledger-account-checklist input[type="checkbox"]:checked')).map(input=>String(input.value||'').trim()).filter(Boolean);
 }
+function getLedgerVisibleAccountOptions(){
+ return Array.from(document.querySelectorAll('#ledger-account-checklist .ledger-account-option')).filter(row=>!row.hidden);
+}
 function updateLedgerSelectedCount(){
  const count=getLedgerAccountCodes().length,host=$('ledger-selected-count');
- if(host)host.textContent=count+' akun dipilih';
+ if(host)host.textContent=count.toLocaleString('id-ID')+' akun dipilih';
+ updateLedgerSearchCount();
+}
+function updateLedgerSearchCount(){
+ const host=$('ledger-search-count');
+ if(!host)return;
+ const total=state.accounts.length,visible=getLedgerVisibleAccountOptions().length;
+ host.textContent=visible.toLocaleString('id-ID')+' dari '+total.toLocaleString('id-ID')+' akun';
+}
+function filterLedgerAccountChecklist(){
+ const query=normalizeLedgerAccountSearch($('ledger-account-search')?.value||'');
+ const rows=Array.from(document.querySelectorAll('#ledger-account-checklist .ledger-account-option'));
+ rows.forEach(row=>{
+  const code=row.dataset.code||'',name=row.dataset.name||'';
+  row.hidden=!!query&&!normalizeLedgerAccountSearch(code+' '+name).includes(query);
+ });
+ updateLedgerSearchCount();
 }
 function renderLedgerAccountChecklist(currentCodes){
- const host=$('ledger-account-checklist'),search=$('ledger-account-search');
+ const host=$('ledger-account-checklist');
  if(!host)return;
- const query=String(search?.value||'').trim().toLowerCase();
- const accounts=state.accounts.slice().sort((a,b)=>String(a.code).localeCompare(String(b.code)));
+ const accounts=state.accounts.slice().sort((a,b)=>String(a.code).localeCompare(String(b.code),'id'));
  host.innerHTML=accounts.map(a=>{
-  const code=String(a.code??''),name=String(a.name||'(Tanpa nama)'),haystack=(code+' '+name).toLowerCase();
-  return '<label class="ledger-account-option"'+(query&&!haystack.includes(query)?' hidden':'')+'><input type="checkbox" value="'+esc(code)+'" '+(currentCodes.includes(code)?'checked':'')+'><span><b>'+esc(code)+'</b><small>'+esc(name)+'</small></span></label>';
+  const code=String(a.code??''),name=String(a.name||'(Tanpa nama)');
+  return '<label class="ledger-account-option" data-code="'+esc(code)+'" data-name="'+esc(name)+'"><input type="checkbox" value="'+esc(code)+'" '+(currentCodes.includes(code)?'checked':'')+'><span><b>'+esc(code)+'</b><small>'+esc(name)+'</small></span></label>';
  }).join('')||'<div class="empty">Master akun belum tersedia.</div>';
  host.querySelectorAll('input[type="checkbox"]').forEach(input=>input.addEventListener('change',renderLedger));
+ filterLedgerAccountChecklist();
 }
 function ledgerNetDisplay(value){
  const n=Number(value||0);
@@ -1128,8 +1150,14 @@ $('ledger-period').addEventListener('change',renderLedger);
 $('ledger-year').addEventListener('change',renderLedger);
 $('ledger-from').addEventListener('change',renderLedger);
 $('ledger-to').addEventListener('change',renderLedger);
-$('ledger-account-search').addEventListener('input',()=>{const q=$('ledger-account-search').value.trim().toLowerCase();$('ledger-account-checklist').querySelectorAll('.ledger-account-option').forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(q)})});
-$('ledger-select-all').addEventListener('click',()=>{document.querySelectorAll('#ledger-account-checklist input[type="checkbox"]').forEach(input=>input.checked=true);renderLedger()});
+$('ledger-account-search').addEventListener('input',filterLedgerAccountChecklist);
+$('ledger-select-all').addEventListener('click',()=>{
+ const visible=getLedgerVisibleAccountOptions();
+ if(!visible.length){toast('Tidak ada akun yang cocok dengan pencarian.');return}
+ visible.forEach(row=>{const input=row.querySelector('input[type="checkbox"]');if(input)input.checked=true});
+ renderLedger();
+});
+
 $('ledger-clear-selection').addEventListener('click',()=>{document.querySelectorAll('#ledger-account-checklist input[type="checkbox"]').forEach(input=>input.checked=false);renderLedger()});
 $('ledger-status-filter').addEventListener('change',()=>{const s=getLedgerSelection();renderAccountJournalStatusMulti(s?.from,s?.to,getLedgerAccountCodes())});
 $('ledger-refresh').onclick=renderLedger;
