@@ -1055,7 +1055,7 @@ function getAccountJournalStatus(from,to,code){
  return rows.sort((a,b)=>a.date.localeCompare(b.date)||a.number.localeCompare(b.number));
 }
 function normalizeLedgerAccountSearch(value){
- return String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLocaleLowerCase('id-ID').replace(/\\s+/g,' ').trim();
+ return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('id-ID').replace(/\s+/g,' ').trim();
 }
 function getLedgerAccountCodes(){
  return Array.from(document.querySelectorAll('#ledger-account-checklist input[type="checkbox"]:checked')).map(input=>String(input.value||'').trim()).filter(Boolean);
